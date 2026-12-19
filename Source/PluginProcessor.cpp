@@ -1,6 +1,33 @@
 // Key Compass - audio processor
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Version.h"
+#if KC_GRABBER_CLOUD && ! KC_MOBILE
+ #include <grabber_cloud/grabber_cloud.h>
+#endif
+
+namespace
+{
+    // "Only what you have": the other Grabber Audio apps on this computer see Key Compass is here (the app or the
+    // plug-in), so they can offer what goes with it
+    void markKeyCompassInstalled ([[maybe_unused]] juce::AudioProcessor::WrapperType type)
+    {
+       #if KC_GRABBER_CLOUD && ! KC_MOBILE
+        if (type == juce::AudioProcessor::wrapperType_Undefined) return;      // (not an app or a plug-in)
+        auto format = ga::Format::standalone;
+        auto file = juce::File::getSpecialLocation (juce::File::currentApplicationFile);
+        if (type != juce::AudioProcessor::wrapperType_Standalone)
+        {
+            format = type == juce::AudioProcessor::wrapperType_AudioUnit ? ga::Format::au : ga::Format::vst3;
+            // the plug-in's own file, or the bundle (Key Compass.vst3) it's inside
+            file = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+            for (auto f = file; f.getParentDirectory() != f; f = f.getParentDirectory())
+                if (f.hasFileExtension ("vst3;component")) { file = f; break; }
+        }
+        ga::markInstalled (ga::apps::keyCompass, KC_VERSION_STRING, format, file);
+       #endif
+    }
+}
 
 //==============================================================================
 KeyCompassProcessor::KeyCompassProcessor()
@@ -14,6 +41,7 @@ KeyCompassProcessor::KeyCompassProcessor()
     tuningParam   = parameters.getRawParameterValue (tuningId);
     lockParam     = parameters.getRawParameterValue (lockId);
 
+    markKeyCompassInstalled (wrapperType);
     monoBuffer.resize (4096);
     syncEngineParameters();
     lastSongCopy = songMap.toValueTree();

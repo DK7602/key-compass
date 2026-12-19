@@ -55,9 +55,10 @@ namespace kcsync
         };
     }
 
-    CloudSync::CloudSync (SongLibrary& lib, sm::FavouritesStore& favs, Transport t, const File& state, const String& deviceName)
+    CloudSync::CloudSync (SongLibrary& lib, sm::FavouritesStore& favs, Transport t, const File& state, const String& deviceName,
+                          Transport old, SharedCode sharedCode)
         : Thread ("Key Compass cloud sync"), library (lib), favourites (favs), transport (std::move (t)),
-          stateFile (state), device (deviceName)
+          oldTransport (std::move (old)), shared (std::move (sharedCode)), stateFile (state), device (deviceName)
     {
         loadState();
         status = code.isNotEmpty() ? Status::working : Status::off;
@@ -125,6 +126,12 @@ namespace kcsync
         return formatCode (code);
     }
 
+    bool CloudSync::isMoving() const
+    {
+        const ScopedLock sl (lock);
+        return moveFrom.isNotEmpty();
+    }
+
     CloudSync::Status CloudSync::getStatus() const
     {
         const ScopedLock sl (lock);
@@ -137,7 +144,7 @@ namespace kcsync
         switch (status)
         {
             case Status::off:      return "Off";
-            case Status::working:  return String (CharPointer_UTF8 ("Syncing\xe2\x80\xa6"));
+            case Status::working:  return detail.isNotEmpty() ? detail : String (CharPointer_UTF8 ("Syncing\xe2\x80\xa6"));
             case Status::upToDate: return "Up to date";
             case Status::offline:  return String (CharPointer_UTF8 ("Offline \xe2\x80\x93 it catches up when you're connected"));
             case Status::badCode:
@@ -191,7 +198,7 @@ namespace kcsync
             bool idle;
             {
                 const ScopedLock sl (lock);
-                idle = tasks.empty() && ! busy && ! (wanted && code.isNotEmpty());
+                idle = tasks.empty() && ! busy && ! (wanted && (code.isNotEmpty() || shared.read));
             }
             if (idle || Time::getMillisecondCounter() > end) return;
             Thread::sleep (20);
@@ -212,7 +219,8 @@ namespace kcsync
                 if (! threadShouldExit()) task();
 
             // in the background (paused) there are no regular checks, but a change made just before still goes up
-            if (isOn() && wanted.exchange (false))
+            // (on the PC, an app that's off still looks: another Grabber Audio app may have turned the cloud on)
+            if ((isOn() || shared.read) && wanted.exchange (false))
             {
                 busy = true;
                 syncRound();
@@ -243,13 +251,15 @@ namespace kcsync
         return send (op, c, body);
     }
 
-    CloudSync::Reply CloudSync::send (const String& op, const String& c, const var& body)
+    CloudSync::Reply CloudSync::send (const String& op, const String& c, const var& body, const Transport* via)
     {
         // the code also goes in the body, in case a platform loses the Authorization header on the way
         auto withCode = body.isObject() ? body : object ({});
         if (auto* o = withCode.getDynamicObject())
             o->setProperty ("auth", c);
-        return transport (op, c, JSON::toString (withCode, true));
+        const auto& t = via != nullptr ? *via : transport;
+        if (! t) return {};
+        return t (op, c, JSON::toString (withCode, true));
     }
 
     bool CloudSync::handleRefusal (const Reply& r)
@@ -264,8 +274,11 @@ namespace kcsync
 
     void CloudSync::syncRound()
     {
+        followSharedCode();
+        if (! isOn()) return;
         if (getStatus() != Status::upToDate) setStatus (Status::working);
         library.rescan();
+        if (isMoving() && ! moveAcross()) return;
         if (! pull()) return;
         if (! push()) return;
         {
@@ -284,7 +297,7 @@ namespace kcsync
                 const ScopedLock sl (lock);
                 since = seq;
             }
-            const auto r = call ("changes", object ({ { "since", since } }));
+            const auto r = call ("changes", object ({ { "since", since }, { "apps", Array<var> { "kc" } } }));
             if (! r.reached) { setStatus (Status::offline); return false; }
             if (! (bool) r.json["ok"]) return handleRefusal (r);
             if (auto* items = r.json["items"].getArray())
@@ -302,9 +315,10 @@ namespace kcsync
 
     void CloudSync::applyItem (const var& item)
     {
+        // (the old cloud's kinds were "song" and "favourites"; the other apps' things never come: apps = ["kc"])
         const auto kind = item["kind"].toString();
-        if (kind == "favourites") { applyFavourites (item); return; }
-        if (kind != "song") return;
+        if (kind == "kc.favourites" || kind == "favourites") { applyFavourites (item); return; }
+        if (kind != "kc.song" && kind != "song") return;
 
         const auto remote = entryFrom (item);
         const auto data = item["data"].toString();
@@ -372,7 +386,7 @@ namespace kcsync
                 if (threadShouldExit()) return false;
                 const auto data = e.deleted ? String() : library.dataFor (e.id);
                 if (! e.deleted && data.isEmpty()) continue;
-                const auto r = call ("put", object ({ { "id", e.id }, { "kind", "song" }, { "baseRev", e.rev },
+                const auto r = call ("put", object ({ { "id", e.id }, { "kind", "kc.song" }, { "baseRev", e.rev },
                                                       { "name", e.name }, { "modified", e.modified }, { "device", e.device },
                                                       { "deleted", e.deleted }, { "data", data } }));
                 if (! r.reached) { setStatus (Status::offline); return false; }
@@ -422,7 +436,7 @@ namespace kcsync
             if (favDirty)
             {
                 const auto json = favourites.toJson();
-                const auto r = call ("put", object ({ { "id", "favourites" }, { "kind", "favourites" }, { "baseRev", favRev },
+                const auto r = call ("put", object ({ { "id", "favourites" }, { "kind", "kc.favourites" }, { "baseRev", favRev },
                                                       { "name", "" }, { "modified", Time::currentTimeMillis() },
                                                       { "device", device }, { "deleted", false }, { "data", json } }));
                 if (! r.reached) { setStatus (Status::offline); return false; }
@@ -450,6 +464,115 @@ namespace kcsync
     }
 
     //==============================================================================
+    // The move from keycompass-sync (the first run of 1.6.0 with sync on, or a code only the old cloud knows)
+    bool CloudSync::moveAcross()
+    {
+        // the same code in the new cloud (fine when another device or app made it already)
+        const auto r = call ("create", object ({}));
+        if (! r.reached) { setStatus (Status::offline); return false; }
+        if (! (bool) r.json["ok"]) return handleRefusal (r);
+        setStatus (Status::working, String (CharPointer_UTF8 ("Moving your songs to the Grabber Audio cloud\xe2\x80\xa6")));
+
+        // what the devices still on the old version changed since this one last looked (read only: nothing goes there)
+        readOldCloud();
+
+        // then everything here goes up to the new cloud (the same song from two devices: one song, or a copy if
+        // they differ, as with any clash)
+        {
+            const ScopedLock sl (lock);
+            moveFrom = {};
+            oldSeq = 0;
+            seq = 0;
+            favouritesRev = 0;
+            favouritesDirty = ! favourites.all().empty();
+        }
+        library.forgetCloud();
+        saveState();
+        return true;
+    }
+
+    void CloudSync::readOldCloud()
+    {
+        if (! oldTransport) return;
+        String from;
+        int64 since;
+        {
+            const ScopedLock sl (lock);
+            from = moveFrom;
+            since = oldSeq;
+        }
+        for (int page = 0; page < 200 && ! threadShouldExit(); ++page)
+        {
+            const auto r = send ("changes", from, object ({ { "since", since } }), &oldTransport);
+            if (! r.reached || ! (bool) r.json["ok"]) return;      // gone, or offline: the songs here still move
+            if (auto* items = r.json["items"].getArray())
+                for (const auto& item : *items)
+                    applyItem (item);
+            since = jmax (since, (int64) r.json["seq"]);
+            {
+                const ScopedLock sl (lock);
+                oldSeq = since;
+            }
+            saveState();
+            if (! (bool) r.json["more"]) break;
+        }
+    }
+
+    // The PC: the code is the one every Grabber Audio app on the computer shares. Another app turning the cloud on,
+    // off, or onto another code changes it here too.
+    void CloudSync::followSharedCode()
+    {
+        if (! shared.read) return;
+        auto there = normaliseCode (shared.read());
+        String here;
+        bool offer;
+        {
+            const ScopedLock sl (lock);
+            here = code;
+            offer = offerCode;
+        }
+        if (offer)
+        {
+            // the first run of 1.6.0: Key Compass's code becomes the computer's, unless the computer has one already
+            if (there.isEmpty() && here.isNotEmpty())
+            {
+                shared.write (here);
+                there = here;
+            }
+            {
+                const ScopedLock sl (lock);
+                offerCode = false;
+            }
+            saveState();
+        }
+        if (there == here) return;
+        startOver (there);
+        setStatus (there.isEmpty() ? Status::off : Status::working);
+    }
+
+    void CloudSync::shareCode (const String& c)
+    {
+        if (shared.write) shared.write (c);
+    }
+
+    void CloudSync::startOver (const String& newCode)
+    {
+        bool moving;
+        {
+            const ScopedLock sl (lock);
+            code = newCode;
+            seq = 0;
+            favouritesRev = 0;
+            favouritesDirty = newCode.isNotEmpty() && ! favourites.all().empty();
+            if (newCode.isEmpty()) { moveFrom = {}; oldSeq = 0; }
+            moving = moveFrom.isNotEmpty();
+        }
+        if (! moving) library.forgetCloud();      // (a move does this itself, after reading the old cloud)
+        saveState();
+        wanted = true;
+    }
+
+    //==============================================================================
     void CloudSync::turnOnNew (Done done)
     {
         std::weak_ptr<bool> token = alive;
@@ -464,11 +587,15 @@ namespace kcsync
                     const ScopedLock sl (lock);
                     code = c;
                     seq = 0;
+                    moveFrom = {};
+                    oldSeq = 0;
+                    offerCode = false;
                     favouritesRev = 0;
                     favouritesDirty = ! favourites.all().empty();
                 }
                 library.forgetCloud();
                 saveState();
+                shareCode (c);
                 wanted = true;
             }
             const String message = ok ? String() : r.reached ? "The cloud said: " + r.json["error"].toString()
@@ -489,7 +616,18 @@ namespace kcsync
         std::weak_ptr<bool> token = alive;
         post ([this, c, done, token]
         {
-            const auto r = send ("join", c, object ({}));
+            auto r = send ("join", c, object ({}));
+            bool fromOld = false;
+            if (r.reached && r.json["error"].toString() == "unknown-code" && oldTransport)
+            {
+                // a code from a device still on the old version: the songs come over from the old cloud
+                const auto old = send ("join", c, object ({}), &oldTransport);
+                if (old.reached && (bool) old.json["ok"])
+                {
+                    r = send ("create", c, object ({}));
+                    fromOld = true;
+                }
+            }
             const bool ok = r.reached && (bool) r.json["ok"];
             if (ok)
             {
@@ -497,11 +635,15 @@ namespace kcsync
                     const ScopedLock sl (lock);
                     code = c;
                     seq = 0;
+                    moveFrom = fromOld ? c : String();
+                    oldSeq = 0;
+                    offerCode = false;
                     favouritesRev = 0;
                     favouritesDirty = ! favourites.all().empty();
                 }
                 library.forgetCloud();
                 saveState();
+                shareCode (c);
                 wanted = true;
                 setStatus (Status::working);
             }
@@ -520,6 +662,28 @@ namespace kcsync
         {
             if (deleteCloudCopy)
             {
+                // the code may be the one the other Grabber Audio apps use too: then the cloud copy stays
+                bool othersThere = false;
+                for (int64 since = 0, page = 0; page < 200; ++page)
+                {
+                    const auto r = call ("changes", object ({ { "since", since } }));
+                    if (! r.reached || ! (bool) r.json["ok"]) break;          // (forget, below, says what went wrong)
+                    if (auto* items = r.json["items"].getArray())
+                        for (const auto& item : *items)
+                            if (item["app"].toString() != "kc") othersThere = true;
+                    since = (int64) r.json["seq"];
+                    if (othersThere || ! (bool) r.json["more"]) break;
+                }
+                if (othersThere)
+                {
+                    MessageManager::callAsync ([token, done]
+                    {
+                        if (auto a = token.lock(); a && *a && done)
+                            done (false, "Your other Grabber Audio apps use this sync code too, so the cloud copy stays. "
+                                         "Choose \"Turn off\" instead, or delete your songs one by one in My Songs.");
+                    });
+                    return;
+                }
                 const auto r = call ("forget", object ({}));
                 if (! r.reached || ! (bool) r.json["ok"])
                 {
@@ -535,11 +699,15 @@ namespace kcsync
                 const ScopedLock sl (lock);
                 code = {};
                 seq = 0;
+                moveFrom = {};
+                oldSeq = 0;
+                offerCode = false;
                 favouritesRev = 0;
                 favouritesDirty = false;
             }
             library.forgetCloud();
             saveState();
+            shareCode ({});
             setStatus (Status::off);
             MessageManager::callAsync ([token, done] { if (auto a = token.lock(); a && *a && done) done (true, {}); });
         });
@@ -554,13 +722,28 @@ namespace kcsync
         seq = (int64) json["seq"];
         favouritesRev = (int) json["favouritesRev"];
         favouritesDirty = (bool) json["favouritesDirty"];
+        if (json["cloud"].toString() == "grabber")
+        {
+            moveFrom = normaliseCode (json["moveFrom"].toString());
+            oldSeq = (int64) json["oldSeq"];
+            offerCode = (bool) json["offerCode"];
+        }
+        else if (code.isNotEmpty())
+        {
+            // written by 1.5 or older, with sync on: the songs move to the Grabber Audio cloud with this code
+            moveFrom = code;
+            oldSeq = seq;
+            seq = 0;
+            offerCode = true;
+        }
     }
 
     void CloudSync::saveState()
     {
         const ScopedLock sl (lock);
-        auto state = object ({ { "code", code }, { "seq", seq }, { "favouritesRev", favouritesRev },
-                               { "favouritesDirty", favouritesDirty } });
+        auto state = object ({ { "cloud", "grabber" }, { "code", code }, { "seq", seq }, { "favouritesRev", favouritesRev },
+                               { "favouritesDirty", favouritesDirty }, { "moveFrom", moveFrom }, { "oldSeq", oldSeq },
+                               { "offerCode", offerCode } });
         stateFile.getParentDirectory().createDirectory();
         const auto tmp = stateFile.getSiblingFile (stateFile.getFileName() + ".tmp");
         if (tmp.replaceWithText (JSON::toString (state)))

@@ -1,0 +1,37 @@
+# Key Compass's sync checks on Linux: the Grabber Audio Cloud and the old Key Compass cloud run on the build machine,
+# and pretend devices sync through them (Scripts/run-tests.sh): the move between them, clashes, offline, the
+# computer's shared code. Runs on every push, so a change is checked before it reaches main.
+name: Tests
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Get JUCE 8.0.15
+        run: git clone --depth 1 --branch 8.0.15 https://github.com/juce-framework/JUCE.git JUCE
+
+      - name: Build the Linux test program
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libfreetype-dev libfontconfig1-dev \
+              libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libasound2-dev
+          cmake -B build -G Ninja -DKC_LINUX_TEST=ON -DKC_FORMATS=Standalone -DCMAKE_BUILD_TYPE=Release
+          ninja -C build KeyCompassMobileShots
+
+      - name: Sync checks (both clouds on this machine)
+        run: Scripts/run-tests.sh build build/test-out

@@ -6,6 +6,8 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/Mobile/MobileEditor.h"
 #include "../Source/Sync/SongLink.h"
+#include <grabber_cloud/grabber_cloud.h>
+#include <cstdlib>
 #include "../Source/UI/MySongsView.h"
 
 using namespace juce;
@@ -388,7 +390,7 @@ namespace
 namespace synctest
 {
     void prepare (int port, const File& root);
-    int run (KeyCompassProcessor&, int port, const File& root);
+    int run (KeyCompassProcessor&, int port, int oldPort, const File& root);
 }
 
 int main (int argc, char* argv[])
@@ -401,7 +403,13 @@ int main (int argc, char* argv[])
 
     // My Songs in a test folder; cloud sync through the local test server (sync) or nowhere (everything else)
     const int syncPort = argc > 3 ? String (argv[3]).getIntValue() : 0;
+    const int oldSyncPort = argc > 4 ? String (argv[4]).getIntValue() : 0;
     const auto syncRoot = outDir.getChildFile ("sync-test");
+    // a made-up "Grabber Audio" folder: the tests never touch the real one (the computer's shared settings)
+    const auto sharedTest = outDir.getChildFile ("grabber-audio-test");
+    sharedTest.deleteRecursively();
+    setenv ("GRABBER_AUDIO_TEST_FOLDER", sharedTest.getFullPathName().toRawUTF8(), 1);
+    ga::setSharedFolderForTests (sharedTest);
     synctest::prepare (syncPort, syncRoot);
 
     AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Standalone);
@@ -412,7 +420,7 @@ int main (int argc, char* argv[])
     if (filter == "checks")
         return runChecks (proc);
     if (filter == "sync")
-        return synctest::run (proc, syncPort, syncRoot);
+        return synctest::run (proc, syncPort, oldSyncPort, syncRoot);
     if (filter == "positions")
     {
         // where the emulator test taps (a Pixel 6: 411 x 914 dp, status bar 49 dp, navigation handle 24 dp)

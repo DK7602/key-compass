@@ -21,9 +21,15 @@ namespace kcsync
         const juce::String& getDevice() const noexcept { return device; }
 
         static juce::String serverUrl();
+        static juce::String oldServerUrl();
+        // the other Grabber Audio apps on this computer ("Song Savant"...; the PC; empty on the phone)
+        static juce::StringArray otherAppsHere();
+        // the code every Grabber Audio app on this computer shares (the shared module's settings; none without it)
+        static CloudSync::SharedCode computerSharedCode();
         // tests: a folder / server to use instead of the real ones (set before the first SyncHub is made)
         static juce::File& folderOverride();
         static CloudSync::Transport& transportOverride();
+        static CloudSync::Transport& oldTransportOverride();
         static juce::String& deviceOverride();
 
         // the songs open right now, so two windows never write over each other's song

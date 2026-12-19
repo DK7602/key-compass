@@ -184,7 +184,10 @@ namespace kcui
         turnOffButton.onClick = [this, finished]
         {
             PopupMenu m;
-            m.addItem (1, "Turn off on this device  (your songs stay here and in the cloud)");
+            if (kcsync::SyncHub::otherAppsHere().isEmpty())
+                m.addItem (1, "Turn off on this device  (your songs stay here and in the cloud)");
+            else
+                m.addItem (1, "Turn off on this computer, for your other Grabber Audio apps too  (your songs stay here and in the cloud)");
             m.addItem (2, "Turn off and delete the songs in the cloud  (they stay on this device)");
             // made out here: inside a lambda, MSVC reads 'this' in a nested lambda's capture list as the outer lambda
             SafePointer<MySongsView> safe (this);
@@ -398,8 +401,12 @@ namespace kcui
             codeBox = r.removeFromTop (64);
             r.removeFromTop (12);
             button (copyButton, 46);
+            // the PC: one code for every Grabber Audio app on the computer
+            const auto others = kcsync::SyncHub::otherAppsHere();
             say ("Type this code into Key Compass on your other devices (My Songs, then Cloud Sync). "
-                 "Keep it to yourself: anyone with the code can see and change your songs.", 1);
+                 + String (others.isEmpty() ? "" : others.joinIntoString (", ") + " on this computer use" + (others.size() == 1 ? "s" : "")
+                                                     + " it too. ")
+                 + "Keep it to yourself: anyone with the code can see and change your songs.", 1);
             say ("Status: " + cloud.describe(), 2);
             const int half = (w - 10) / 2;
             auto row = r.removeFromTop (50);

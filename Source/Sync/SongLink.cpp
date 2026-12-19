@@ -1,6 +1,9 @@
 #include "SongLink.h"
 #include "SyncConfig.h"
 #include <juce_gui_basics/juce_gui_basics.h>
+#if KC_GRABBER_CLOUD
+ #include <grabber_cloud/grabber_cloud.h>
+#endif
 
 namespace kcsync
 {
@@ -25,8 +28,14 @@ namespace kcsync
         const auto folder = folderOverride() != File() ? folderOverride() : SongLibrary::defaultFolder();
         library = std::make_unique<SongLibrary> (folder);
         auto transport = transportOverride() ? transportOverride() : CloudSync::webTransport (serverUrl());
+        auto oldTransport = transportOverride() ? oldTransportOverride() : CloudSync::webTransport (oldServerUrl());
+        CloudSync::SharedCode shared;
+       #if ! KC_MOBILE
+        shared = computerSharedCode();          // the PC: one sync code for every Grabber Audio app on the computer
+       #endif
         cloud = std::make_unique<CloudSync> (*library, *favourites, transport,
-                                             folder.getParentDirectory().getChildFile ("sync.json"), device);
+                                             folder.getParentDirectory().getChildFile ("sync.json"), device,
+                                             oldTransport, shared);
     }
 
     SyncHub::~SyncHub()
@@ -35,7 +44,34 @@ namespace kcsync
         library.reset();
     }
 
-    String SyncHub::serverUrl()                              { return KC_SYNC_URL; }
+    String SyncHub::serverUrl()                              { return KC_CLOUD_URL; }
+    String SyncHub::oldServerUrl()                           { return KC_OLD_SYNC_URL; }
+    CloudSync::Transport& SyncHub::oldTransportOverride()    { static CloudSync::Transport t; return t; }
+
+    CloudSync::SharedCode SyncHub::computerSharedCode()
+    {
+        CloudSync::SharedCode shared;
+       #if KC_GRABBER_CLOUD
+        shared.read = [] { return ga::loadSettings().code; };
+        shared.write = [] (const String& c)
+        {
+            auto settings = ga::loadSettings();
+            settings.code = c;
+            ga::saveSettings (settings);
+        };
+       #endif
+        return shared;
+    }
+
+    StringArray SyncHub::otherAppsHere()
+    {
+        StringArray names;
+       #if KC_GRABBER_CLOUD && ! KC_MOBILE
+        for (const auto& id : ga::installedApps())
+            if (id != ga::apps::keyCompass) names.add (ga::appName (id));
+       #endif
+        return names;
+    }
     File& SyncHub::folderOverride()                          { static File f; return f; }
     CloudSync::Transport& SyncHub::transportOverride()       { static CloudSync::Transport t; return t; }
     String& SyncHub::deviceOverride()                        { static String d; return d; }

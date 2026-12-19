@@ -18,6 +18,10 @@ if (NOT EXISTS "${KC_JUCE_DIR}/CMakeLists.txt")
 endif ()
 add_subdirectory ("${KC_JUCE_DIR}" JUCE)
 
+# The Grabber Audio Cloud's shared piece (a copy: ThirdParty/grabber_cloud/README.md). The PC uses it for the settings
+# every Grabber Audio app on the computer shares (one sync code) and for "only what you have".
+juce_add_module ("${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/grabber_cloud")
+
 set (KC_FORMATS VST3 Standalone CACHE STRING "Plug-in formats to build")
 option (KC_LINUX_TEST "Developer build for Linux without audio devices / X11 extensions" OFF)
 
@@ -93,11 +97,12 @@ if (KC_LINUX_TEST)
     list (APPEND KC_DEFINITIONS JUCE_ALSA=0 JUCE_JACK=0 JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0)
 endif ()
 
-target_compile_definitions (KeyCompass PUBLIC ${KC_DEFINITIONS})
+target_compile_definitions (KeyCompass PUBLIC ${KC_DEFINITIONS} KC_GRABBER_CLOUD=1)
 
 target_link_libraries (KeyCompass
     PRIVATE
         KeyCompassAssets
+        grabber_cloud
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_gui_extra
@@ -115,7 +120,7 @@ if (KC_LINUX_TEST)
         target_compile_definitions (KeyCompassSnapshot PRIVATE ${KC_DEFINITIONS}
             JucePlugin_Name="Key Compass" JucePlugin_Build_Standalone=0 JUCE_STANDALONE_APPLICATION=1)
         target_link_libraries (KeyCompassSnapshot PRIVATE
-            KeyCompassAssets juce::juce_audio_processors juce::juce_gui_extra juce::juce_audio_formats
+            KeyCompassAssets grabber_cloud juce::juce_audio_processors juce::juce_gui_extra juce::juce_audio_formats
             juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     endif ()
 
@@ -123,8 +128,8 @@ if (KC_LINUX_TEST)
     juce_add_console_app (KeyCompassMobileShots PRODUCT_NAME "KeyCompassMobileShots")
     target_sources (KeyCompassMobileShots PRIVATE Tests/MobileShots.cpp Tests/SyncChecks.cpp Source/Mobile/MobileEditor.cpp Source/Mobile/ManualViewer.cpp ${KC_SOURCES})
     target_compile_definitions (KeyCompassMobileShots PRIVATE ${KC_DEFINITIONS}
-        KC_MOBILE=1 JucePlugin_Build_Standalone=0 JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+        KC_MOBILE=1 KC_GRABBER_CLOUD=1 JucePlugin_Build_Standalone=0 JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries (KeyCompassMobileShots PRIVATE
-        KeyCompassAssets juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra juce::juce_audio_formats
+        KeyCompassAssets grabber_cloud juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra juce::juce_audio_formats
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 endif ()
