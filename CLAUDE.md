@@ -8,7 +8,7 @@
   Both publish to the `android-latest` release page. The version is in `CMakeLists.txt` (twice) and `Source/Version.h`.
 - Linux test build: `cmake -B build -G Ninja -DKC_LINUX_TEST=ON -DKC_FORMATS=Standalone` then
   `build/KeyCompassMobileShots_artefacts/Release/KeyCompassMobileShots <out> checks` and
-  `... <out> sync <old port> <new port>` with both local servers running (see `Scripts/run-tests.sh`).
+  `... <out> sync <new port> <old port>` with both local servers running (see `Scripts/run-tests.sh`).
 - `cloud/` is the old sync server (keycompass-sync). Don't change it: a push to `main` that touches it redeploys it.
 - `ThirdParty/grabber_cloud` is a copy of the shared module from Grabber-Audio-Cloud: change it there first.
 - Never commit secrets or anything from the owner's devices. The sync code is a password: never log it.

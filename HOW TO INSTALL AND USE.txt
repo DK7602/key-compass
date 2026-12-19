@@ -273,6 +273,29 @@ Key Compass asks whether to load the newer version or keep the project's (the ot
 stays in My Songs). Volume, mutes and the genre being browsed belong to each device and
 aren't synced.
 
+WORKING AWAY FROM HOME (the Grabber Audio Cloud, since 1.6.0)
+Your songs now sync through your own Grabber Audio Cloud: the same cloud Song Savant,
+Groove Grabber, Koolaid Man and Sample Snagger use, on your own Cloudflare account.
+  - Moving over happens by itself. The first time 1.6.0 opens on a device that had sync
+    on, it moves that device's songs and stars across with the same code ("Moving your
+    songs to the Grabber Audio cloud..." for a moment). Nothing new to type.
+  - Update every device (PC and phone). One still on an older version keeps syncing only
+    with other older ones.
+  - Changed a song on an updated device before updating the other? The other device
+    keeps its older version as a copy, e.g. "Verse idea (phone copy)". Nothing is lost:
+    delete the one you don't need.
+  - On the PC, Key Compass uses the same code as your other Grabber Audio apps on that
+    computer (one code for all of them). If Song Savant had a code already, Key Compass
+    uses that one: then type the PC's code into the phone (My Songs > CLOUD SYNC >
+    ANOTHER DEVICE SHOWS A DIFFERENT CODE?).
+  - On the PC, TURN OFF turns the cloud off for your other Grabber Audio apps on that
+    computer too (the menu says so). "Turn off and delete the songs in the cloud" works
+    only when nothing else uses the code; otherwise the cloud copy stays.
+  - Your songs stay in the same folder on the PC, so Song Savant and Groove Grabber read
+    them as before.
+  - On the laptop: install Key Compass, open My Songs > CLOUD SYNC and type your code.
+    Your songs come down; work offline if you like, it catches up when you're connected.
+
 
 TROUBLESHOOTING
 ---------------
@@ -287,6 +310,8 @@ TROUBLESHOOTING
 - "The cloud doesn't know this sync code any more": the cloud copy was deleted from
   another device. TURN OFF, then TURN ON SYNC again and join the other devices to the
   new code.
+- After updating, the PC and the phone show different codes: the PC uses the code your
+  other Grabber Audio apps share. Type the PC's code into the phone (below).
 - Two devices show different sync codes (sync was turned on on both): on one of them,
   type the other's code under "ANOTHER DEVICE SHOWS A DIFFERENT CODE?" and press
   USE THIS CODE. Its songs are added to the other code's songs; nothing is lost.
