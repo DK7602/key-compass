@@ -27,7 +27,7 @@ Savant session.
 - [x] 7. Tests (`Tests/SyncChecks.cpp`, both servers on this machine: the old one in `cloud/`, the new one copied in
         `ThirdParty/grabber_cloud_server`): the move (two devices, nothing lost, no copies), shared settings, the
         delete rule; a Linux test job in CI
-- [ ] 8. Release 1.6.0: version, the manual (PDF + HOW TO INSTALL AND USE.txt "Working away from home"), README,
+- [x] 8. Release 1.6.0: version, the manual (PDF + HOW TO INSTALL AND USE.txt "Working away from home"), README,
         release notes, CI green (Android, Windows, tests), links to the owner, message to the Song Savant session
 
 ## Rules kept
@@ -37,6 +37,14 @@ Savant session.
 - The sync code is a password: never logged, never in a file name.
 
 ## Notes for whoever carries on
+- Step 6 is released: Key Compass 1.6.0, all green on 7d3a99c (Tests, Windows app, Android app with the emulator
+  test, which turned sync on against the live grabber-audio-cloud: "Up to date", then deleted its test account).
+  Downloads: https://github.com/DK7602/key-compass/releases/tag/android-latest (KeyCompass.apk,
+  KeyCompass-Windows.zip). Not yet tried on the owner's own PC and phone.
+- Later, with the owner's OK: retire keycompass-sync (`cloud/`) once every device is on 1.6.0 (a few months), and
+  maybe a `device` item from Key Compass.
+- The screen checks (`KeyCompassMobileShots <out> checks`) crash under this container's virtual display (X BadAtom),
+  the unchanged 1.5.2 too: a container issue, not the code.
 - Tests: `Scripts/run-tests.sh` (both local clouds + `KeyCompassMobileShots <out> sync <new port> <old port>`), 59
   sync checks, 19 of them the move; `.github/workflows/tests.yml` runs it on every push.
 - Key Compass keeps its own sync engine (`CloudSync`) rather than `ga::Sync`: the Android app is built from the same
